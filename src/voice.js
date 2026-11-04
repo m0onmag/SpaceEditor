@@ -32,7 +32,10 @@
     voiceReset:'Озвучка сброшена, сэр',
     recFound: 'Найден несохранённый пак, сэр. Восстановить',
     recDone:  'Пак восстановлен, сэр',
-    draftDel: 'Черновик удалён, сэр'
+    draftDel: 'Черновик удалён, сэр',
+    recentClearAsk:'Очистить список недавних паков, сэр',
+    recentCleared:'Список очищен, сэр',
+    updateTimeSet:'Время проверки назначено, сэр'
   };
 
   const FE = {
@@ -68,17 +71,39 @@
     voiceReset:'Voice cleared, sir',
     recFound: 'Unsaved pack found, sir. Restore',
     recDone:  'Pack restored, sir',
-    draftDel: 'Draft deleted, sir'
+    draftDel: 'Draft deleted, sir',
+    recentClearAsk:'Clear the recent packs list, sir',
+    recentCleared:'List cleared, sir',
+    updateTimeSet:'Update check time set, sir'
   };
 
   const OPT = new Set(['recFound', 'recDone', 'draftDel']);
   const cache = new Map();
-  let ctx = null, gain = null, cur = null, token = 0;
+  let ctx = null, gain = null, pgain = null, cur = null, pcur = null, token = 0, ptoken = 0;
   const vol = () => (window.VS && typeof VS.vol === 'number') ? VS.vol : 1;
   const EN_BOOST = 2.8;
   const plain = n => n.replace(/,\s*(сэр|sir)(?=\.|$)/i, '');
   const lvl = () => vol() * (window.VS && VS.lang === 'en' ? EN_BOOST : 1);
-  window.voiceGain = () => { if (gain) gain.gain.value = lvl(); };
+  window.voiceGain = () => { if (gain) gain.gain.value = lvl(); if (pgain) pgain.gain.value = vol(); };
+
+  function ensure() {
+    ctx = ctx || new AudioContext();
+    if (!gain) {
+      gain = ctx.createGain();
+      pgain = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -2;
+      lim.knee.value = 0;
+      lim.ratio.value = 20;
+      lim.attack.value = .003;
+      lim.release.value = .1;
+      gain.connect(lim);
+      pgain.connect(lim);
+      lim.connect(ctx.destination);
+    }
+    gain.gain.value = lvl();
+    pgain.gain.value = vol();
+  }
 
   async function load(name) {
     if (cache.has(name)) return cache.get(name);
@@ -97,19 +122,7 @@
     if (!name || !window.api || !api.voiceGet) return;
     const my = ++token;
     try {
-      ctx = ctx || new AudioContext();
-      if (!gain) {
-        gain = ctx.createGain();
-        const lim = ctx.createDynamicsCompressor();
-        lim.threshold.value = -2;
-        lim.knee.value = 0;
-        lim.ratio.value = 20;
-        lim.attack.value = .003;
-        lim.release.value = .1;
-        gain.connect(lim);
-        lim.connect(ctx.destination);
-      }
-      gain.gain.value = lvl();
+      ensure();
       if (ctx.state === 'suspended') await ctx.resume();
       const dir = en ? 'english/' : 'russian/';
       let buf = null;
@@ -129,6 +142,33 @@
       cur = s;
       return new Promise(r => s.addEventListener('ended', r));
     } catch {}
+  };
+
+  window.previewStop = () => {
+    ptoken++;
+    if (pcur) { try { pcur.stop(); } catch {} pcur = null; }
+  };
+
+  window.previewPlay = async (name) => {
+    if (!window.api || !api.voiceGet) return false;
+    const my = ++ptoken;
+    if (pcur) { try { pcur.stop(); } catch {} pcur = null; }
+    try {
+      ensure();
+      if (ctx.state === 'suspended') await ctx.resume();
+      const buf = await load(name).catch(() => null);
+      if (my !== ptoken) return true;
+      if (!buf) return false;
+      if (cur) { try { cur.stop(); } catch {} }
+      const s = ctx.createBufferSource();
+      s.buffer = buf;
+      s.connect(pgain);
+      return await new Promise(r => {
+        s.onended = () => { if (pcur === s) pcur = null; try { s.disconnect(); } catch {} r(true); };
+        pcur = s;
+        s.start();
+      });
+    } catch { return false; }
   };
 
   window.started = new Promise(r => addEventListener('DOMContentLoaded', r, { once: true }))

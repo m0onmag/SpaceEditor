@@ -47,6 +47,7 @@ zoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.9-4.9M10.5 8v5M8 10
 'window-top':'<rect x="3" y="4" width="18" height="16" rx="3.5"/><path d="M3 9h18M12 17v-5M9.5 14.2 12 11.7l2.5 2.5"/>',
 photo:'<rect x="3" y="4" width="18" height="16" rx="4"/><path d="m3 16 5-5 4 4 3-3 6 5"/><circle cx="16.5" cy="8.8" r="1.3"/>',
 play:'<path d="M8 5.6v12.8a1 1 0 0 0 1.5.9l10.3-6.4a1 1 0 0 0 0-1.7L9.5 4.7A1 1 0 0 0 8 5.6z"/>',
+stop:'<rect x="7" y="7" width="10" height="10" rx="2.5"/>',
 ban:'<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
 diamond:'<path d="M6.5 4h11L22 9.5 12 21 2 9.5z"/><path d="M2 9.5h20M9 4 7 9.5 12 21l5-11.5L15 4"/>',
 'skip-back':'<path d="M5.5 5v14"/><path d="M19 6.5v11a1 1 0 0 1-1.6.8l-7.2-5.5a1 1 0 0 1 0-1.6l7.2-5.5A1 1 0 0 1 19 6.5z"/>',
@@ -81,7 +82,7 @@ const dim=document.createElement('div');dim.id='dim';document.body.appendChild(d
 
 const defs=document.createElementNS(NS,'svg');defs.setAttribute('style','position:absolute;width:0;height:0');document.body.appendChild(defs);
 let uid=0;
-const CFG=[['.logo-pill',2],['.btn-ghost',2],['.win-btn',2],['.edit-btn',2],['.step-badge',2],['.empty-icon-wrap',3],['#statusbar',7],['#sidebar',14],['.glass-card',12],['.upd-toast',10],['.modal',16,1]];
+const CFG=[['.logo-pill',2],['.btn-ghost',2],['.win-btn',2],['.edit-btn',2],['.step-badge',2],['.empty-icon-wrap',3],['#statusbar',7],['#sidebar',14],['.glass-card',12],['.upd-toast',10],['.modal',16,1],['#recent-menu',16,1]];
 
 const DM=new Map();
 function dispMap(w,h,r,b){

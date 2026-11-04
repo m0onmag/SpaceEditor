@@ -46,6 +46,10 @@
       <i class="ti ti-search search-icon" aria-hidden="true"></i>
       <input class="search-field" id="search-inp" data-i18n-ph="search" placeholder="Поиск команды…">
     </div>
+    <div class="side-filters" role="group" aria-label="Фильтры команд" data-i18n-aria="sidebarFilters">
+      <button type="button" class="side-filter" id="filter-unvoiced" aria-pressed="false"><span class="side-dot empty" aria-hidden="true"></span><span data-i18n="filterUnvoiced">Без озвучки</span></button>
+      <button type="button" class="side-filter" id="filter-notes" aria-pressed="false"><i class="ti ti-note" aria-hidden="true"></i><span data-i18n="filterNotes">С заметками</span></button>
+    </div>
     <div id="side-list"></div>
   </div>
 
@@ -57,9 +61,15 @@
       </div>
       <h2 data-i18n="emptyTitle">Нет пака команд</h2>
       <p data-i18n-html="emptyText">Загрузите JSON файл пака<br>для начала работы</p>
-      <button class="btn btn-ghost" id="btn-load-empty" style="margin-top:4px">
-        <i class="ti ti-folder-open" aria-hidden="true"></i> <span data-i18n="load">Загрузить JSON</span>
-      </button>
+      <div id="load-row">
+        <button class="btn btn-ghost" id="btn-load-empty">
+          <i class="ti ti-folder-open" aria-hidden="true"></i> <span data-i18n="load">Загрузить JSON</span>
+        </button>
+        <button class="btn btn-ghost" id="btn-recent" aria-expanded="false" aria-controls="recent-menu" style="display:none">
+          <i class="ti ti-folder" aria-hidden="true"></i> <span data-i18n="recent">Недавние</span> <i class="ti ti-chevron-down" aria-hidden="true"></i>
+        </button>
+        <div id="recent-menu" class="lg" inert aria-labelledby="btn-recent"></div>
+      </div>
     </div>
 
     <div id="pick-state" style="display:none">
@@ -104,6 +114,7 @@
 <script src="bg.js"></script>
 <script src="tree.js"></script>
 <script src="equalizer.js"></script>
+<script src="time-picker.js"></script>
 <script src="settings.js"></script>
 <script src="easter.js"></script>
 </body>

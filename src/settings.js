@@ -1,8 +1,13 @@
 (()=>{
-const D={lang:'ru',accent:'w',autosave:true,favs:[],theme:'dark',bg:'live',lens:true,k:1,bri:1,calm:false,rand:'r',first:true,warn:true,warnClose:true,confirmAll:true,zoom:1,top:false,autoUpdate:true,voice:true,sir:true,vol:1};
+const D={lang:'ru',accent:'w',autosave:true,favs:[],theme:'dark',bg:'live',lens:true,k:1,bri:1,calm:false,rand:'r',first:true,warn:true,warnClose:true,confirmAll:true,confirmFavs:true,confirmRecent:true,zoom:1,top:false,autoUpdate:true,updateOnStartup:true,updateSchedule:Array.from({length:7},()=>({enabled:true,time:'18:00'})),voice:true,sir:true,vol:1};
 let S={...D};
 try{S={...D,...((window.api&&api.loadSettings&&api.loadSettings())||{})}}catch{}
+if(!Array.isArray(S.updateSchedule)||S.updateSchedule.length!==7)S.updateSchedule=Array.from({length:7},(_,day)=>({enabled:!Number.isInteger(S.updateDays)||!!(S.updateDays&(1<<day)),time:/^([01]\d|2[0-3]):[0-5]\d$/.test(S.updateTime)?S.updateTime:'18:00'}));
+else if(Number.isInteger(S.updateDays)&&S.updateSchedule===D.updateSchedule)S.updateSchedule=Array.from({length:7},(_,day)=>({enabled:!!(S.updateDays&(1<<day)),time:S.updateTime||'18:00'}));
 window.VS=S;
+
+let startupUpdatePending=true,updateTimer=null,updateEnabled=null,scheduledKey='',nextUpdateAt=0,updateBusy=false,updateGeneration=0,lastUpdateAttempt=0;
+const notifiedUpdates=new Set();
 const save=()=>{try{window.api&&api.saveSettings&&api.saveSettings(S)}catch{}};
 window.toggleFav=n=>{const a=Array.isArray(S.favs)?S.favs:[];S.favs=a.includes(n)?a.filter(x=>x!==n):[...a,n];save()};
 window.clearFavs=()=>{S.favs=[];save()};
@@ -62,6 +67,7 @@ function applyTheme(){
 mq.addEventListener('change',()=>{if(S.theme==='auto')applyTheme()});
 
 function apply(rebuild){
+  syncUpdateSchedule();
   const b=document.body.classList;
   b.toggle('nolens',!S.lens);b.toggle('calm',S.calm);b.toggle('bgf',S.bri!==1);
   document.documentElement.style.setProperty('--bri',S.bri);
@@ -87,9 +93,9 @@ let VER='1.0',updState=null,progCb=null;
 try{VER=fv(api.getVersion())||VER}catch{}
 document.title='SpaceEditor | v'+VER;
 try{api.onUpdateProgress(p=>progCb&&progCb(p))}catch{}
-const TABS=[['gen','s_gen','sliders'],['gfx','s_gfx','monitor'],['edit','s_edit','pencil'],['about','s_about','info']];
+const TABS=[['gen','s_gen','sliders'],['gfx','s_gfx','monitor'],['edit','s_edit','pencil'],['updates','s_updates','refresh'],['about','s_about','info']];
 const X=(k,tag='span')=>`<${tag} data-tx="${k}">${t(k)}</${tag}>`;
-const IC={lang:'globe',theme:'contrast',zoom:'zoom',top:'window-top',bg:'photo',bri:'sun',lens:'diamond',k:'wave',calm:'pause',rand:'microphone',first:'skip-back',confirmAll:'shield-check',warn:'download',warnClose:'power',autoUpdate:'refresh',voice:'microphone',sir:'user',vol:'volume',preset:'sliders',accent:'palette',fps:'monitor',autosave:'device-floppy'};
+const IC={lang:'globe',theme:'contrast',zoom:'zoom',top:'window-top',bg:'photo',bri:'sun',lens:'diamond',k:'wave',calm:'pause',rand:'microphone',first:'skip-back',confirmAll:'shield-check',confirmFavs:'star',confirmRecent:'folder',warn:'download',warnClose:'power',autoUpdate:'refresh',updateOnStartup:'power',updateSchedule:'refresh',voice:'microphone',sir:'user',vol:'volume',preset:'sliders',accent:'palette',fps:'monitor',autosave:'device-floppy'};
 const ii=n=>`<i class="ti ti-${n}" aria-hidden="true"></i>`;
 const ico=k=>`<div class="set-ico"><i class="ti ti-${IC[k]}" aria-hidden="true"></i></div>`;
 const sw=k=>`<button class="sw" data-k="${k}" role="switch"></button>`;
@@ -120,6 +126,8 @@ const hotkeys=()=>`<div class="set-row"><div class="set-ico"><i class="ti ti-key
   hkRow('s_hkEsc','x','Esc')+
   `</div>`;
 
+const updateScheduleControls=()=>'<div class="set-grp update-schedule"><div class="set-row">'+ico('updateSchedule')+'<div>'+X('s_updateSchedule','b')+X('s_updateSchedule_d','small')+'</div></div><div class="update-week">'+[1,2,3,4,5,6,0].map(day=>'<div class="update-week-row"><div class="update-day-label"><span class="update-day-badge" aria-hidden="true">'+X('updDay'+day)+'</span><span class="update-day-name" id="update-day-'+day+'">'+X('updFullDay'+day)+'</span></div><button class="update-time-field" type="button" data-time-day="'+day+'" aria-labelledby="update-day-'+day+'" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span class="update-day-time"></span></button><button class="sw" type="button" role="switch" data-enable-day="'+day+'" aria-labelledby="update-day-'+day+'" aria-checked="false"></button></div>').join('')+'</div></div>';
+
 const PANES={
 gen:()=>
   grp('lang',[['ru','lang_ru',FL.ru],['en','lang_en',FL.en]])+
@@ -127,7 +135,6 @@ gen:()=>
   swatches()+
   row('zoom',rc('zoom',.8,1.4,.05))+
   row('top',sw('top'))+
-  row('autoUpdate',sw('autoUpdate'))+
   row('voice',sw('voice'))+
   row('sir',sw('sir'))+
   row('vol',rc('vol',0,1,.05)),
@@ -144,9 +151,12 @@ edit:()=>
   row('autosave',sw('autosave'))+
   row('first',sw('first'))+
   row('confirmAll',sw('confirmAll'))+
+  row('confirmFavs',sw('confirmFavs'))+
+  row('confirmRecent',sw('confirmRecent'))+
   row('warn',sw('warn'))+
   row('warnClose',sw('warnClose'))+
   hotkeys(),
+updates:()=>row('updateOnStartup',sw('updateOnStartup'))+row('autoUpdate',sw('autoUpdate'))+updateScheduleControls(),
 about:()=>{
   return `<div class="about-hero"><div class="about-logo"></div><div class="about-info"><div class="about-top"><span class="about-name">SpaceEditor</span><span class="about-ver">v${VER}</span></div>
    ${X('s_desc','div').replace('<div','<div class="desc-text about-desc"')}</div></div>
@@ -286,14 +296,59 @@ function showUpdateToast(r){
   document.body.appendChild(el);
   toast=el;
 }
-async function autoCheck(){
-  if(S.autoUpdate===false)return;
-  let r;try{r=await api.checkUpdate()}catch{r=null}
-  if(!r||!r.ok||!r.update||S.autoUpdate===false)return;
-  updState={k:'s_upNew',p:{v:fv(r.latest)}};
-  showUpdateToast(r);say('newVer');
+function nextScheduledUpdate(now=new Date()){
+  for(let offset=0;offset<=7;offset++){
+    const date=new Date(now);date.setDate(now.getDate()+offset);
+    const slot=S.updateSchedule[date.getDay()];
+    if(!slot||!slot.enabled||!/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time))continue;
+    const [hour,minute]=slot.time.split(':').map(Number);date.setHours(hour,minute,0,0);
+    if(date.getTime()>now.getTime())return date.getTime();
+  }
+  return 0;
 }
-if(S.autoUpdate!==false)setTimeout(autoCheck,3000);
+function armUpdateTimer(){
+  clearTimeout(updateTimer);updateTimer=null;
+  if((S.autoUpdate===false&&S.updateOnStartup===false)||!nextUpdateAt)return;
+  updateTimer=setTimeout(()=>{
+    if(Date.now()>=nextUpdateAt)autoCheck();else armUpdateTimer();
+  },Math.min(60000,Math.max(0,nextUpdateAt-Date.now())));
+}
+function scheduleUpdateCheck(delay){
+  nextUpdateAt=delay===undefined?(S.autoUpdate!==false?nextScheduledUpdate():0):Date.now()+delay;
+  armUpdateTimer();
+}
+function syncUpdateSchedule(){
+  const enabled=S.autoUpdate!==false||S.updateOnStartup!==false,key=JSON.stringify([S.autoUpdate,S.updateOnStartup,S.updateSchedule]);
+  if(updateEnabled===enabled&&scheduledKey===key)return;
+  updateEnabled=enabled;scheduledKey=key;updateGeneration++;
+  clearTimeout(updateTimer);updateTimer=null;nextUpdateAt=0;
+  if(enabled)scheduleUpdateCheck(startupUpdatePending&&S.updateOnStartup!==false?3000:undefined);
+}
+async function autoCheck(){
+  if(S.autoUpdate===false&&S.updateOnStartup===false)return;
+  if(updateBusy){scheduleUpdateCheck(30000);return}
+  clearTimeout(updateTimer);updateTimer=null;
+  startupUpdatePending=false;
+  updateBusy=true;lastUpdateAttempt=Date.now();
+  const generation=updateGeneration;
+  try{
+    let r;try{r=await api.checkUpdate()}catch{return}
+    if(generation!==updateGeneration||(S.autoUpdate===false&&S.updateOnStartup===false)||!r||!r.ok||!r.update)return;
+    updState={k:'s_upNew',p:{v:fv(r.latest)}};
+    const version=fv(r.latest);
+    if(toast||notifiedUpdates.has(version))return;
+    showUpdateToast(r);notifiedUpdates.add(version);say('newVer');
+  }finally{
+    updateBusy=false;
+    if(generation===updateGeneration)scheduleUpdateCheck();
+  }
+}
+function resumeUpdateChecks(){
+  if((S.autoUpdate!==false||S.updateOnStartup!==false)&&!updateBusy&&nextUpdateAt&&Date.now()>=nextUpdateAt)autoCheck();
+}
+addEventListener('focus',resumeUpdateChecks);
+addEventListener('online',resumeUpdateChecks);
+addEventListener('beforeunload',()=>{clearTimeout(updateTimer);updateGeneration++});
 
 window.openSettings=function(){
   if(document.querySelector('.overlay'))return;
@@ -326,6 +381,19 @@ window.openSettings=function(){
       r.value=S[k];r.style.setProperty('--p',((S[k]-lo)/(hi-lo)*100)+'%');
       const v=$('.rv[data-v="'+k+'"]');if(v)v.textContent=Math.round(S[k]*100)+'%';
     });
+    const schedule=$('.update-schedule');
+    if(schedule){
+      schedule.hidden=S.autoUpdate===false;
+      schedule.inert=S.autoUpdate===false;
+      schedule.querySelectorAll('[data-enable-day]').forEach(b=>{
+        const slot=S.updateSchedule[Number(b.dataset.enableDay)];
+        b.setAttribute('aria-checked',String(slot.enabled));b.disabled=!S.autoUpdate;
+        b.closest('.update-week-row').classList.toggle('enabled',slot.enabled&&S.autoUpdate!==false);
+      });
+      schedule.querySelectorAll('[data-time-day]').forEach(input=>{
+        const slot=S.updateSchedule[Number(input.dataset.timeDay)];input.querySelector('.update-day-time').textContent=slot.time;input.disabled=!S.autoUpdate||!slot.enabled;
+      });
+    }
     const kr=$('[data-r="k"]');
     if(kr){kr.style.opacity=S.lens?1:.4;$('input[data-k="k"]').disabled=!S.lens}
     const vr=$('[data-r="vol"]');
@@ -336,7 +404,7 @@ window.openSettings=function(){
   const set=(p,rb)=>{
     Object.assign(S,p);save();apply(rb);
     if('lang' in p)texts();
-    if('autoUpdate' in p&&!p.autoUpdate)hideToast();
+    if(S.autoUpdate===false&&S.updateOnStartup===false)hideToast();
     paint();
   };
   const quick=fn=>{
@@ -414,6 +482,21 @@ window.openSettings=function(){
       if(i&&i.ok){put('s_upInst');say('installed');return}
       up._busy=false;put('s_upInstErr');say('instFail');
     };
+    pane.querySelectorAll('[data-enable-day]').forEach(b=>b.onclick=()=>{
+      const day=Number(b.dataset.enableDay);
+      set({updateSchedule:S.updateSchedule.map((slot,i)=>i===day?{...slot,enabled:!slot.enabled}:slot)});
+    });
+    pane.querySelectorAll('[data-time-day]').forEach(button=>button.onclick=async()=>{
+      if(button._busy)return;button._busy=true;
+      const day=Number(button.dataset.timeDay);
+      try{
+        const time=await window.openScheduleTimePicker(S.updateSchedule[day].time,t('updFullDay'+day));
+        if(time!==null){
+          set({updateSchedule:S.updateSchedule.map((slot,i)=>i===day?{...slot,time}:slot)});
+          say('updateTimeSet');
+        }
+      }finally{button._busy=false;if(button.isConnected)button.focus()}
+    });
     pane.querySelectorAll('.swatch').forEach(b=>b.onclick=()=>set({accent:b.dataset.v}));
     const fn=pane.querySelector('#fps-n');
     if(fn){

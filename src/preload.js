@@ -1,7 +1,12 @@
-const { contextBridge, ipcRenderer, webFrame } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
-  openJson: (title) => ipcRenderer.invoke('open-json', title),
+  openJson: (title, rec) => ipcRenderer.invoke('open-json', title, !!rec),
+  recentGet: () => ipcRenderer.sendSync('recent-get'),
+  recentAdd: (p) => ipcRenderer.send('recent-add', p),
+  recentClear: () => ipcRenderer.send('recent-clear'),
+  recentOpen: (p) => ipcRenderer.invoke('recent-open', p),
+  pathOf: (f) => { try { return webUtils.getPathForFile(f) || ''; } catch { return ''; } },
   saveJson: (content, title) => ipcRenderer.invoke('save-json', content, title),
   minimize: () => ipcRenderer.send('win-minimize'),
   maximize: () => ipcRenderer.send('win-maximize'),

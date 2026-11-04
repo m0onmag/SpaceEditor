@@ -28,6 +28,7 @@ const SETTINGS_DIR = path.join(app.getPath('appData'), 'SpaceEditor');
 const SETTINGS_FILE = path.join(SETTINGS_DIR, 'settings.json');
 const NOTES_FILE = path.join(SETTINGS_DIR, 'notes.json');
 const RECOVERY_FILE = path.join(SETTINGS_DIR, 'recovery.json');
+const RECENT_FILE = path.join(SETTINGS_DIR, 'recent.json');
 const INDEX_FILE = path.join(__dirname, 'index.html');
 
 const MAX_JSON_BYTES = 50 * 1024 * 1024;
@@ -67,7 +68,7 @@ const handleTrusted = (ch, fn) => ipcMain.handle(ch, (e, ...a) => {
 
 const ENUMS = { lang: ['ru', 'en'], theme: ['dark', 'light', 'auto'], bg: ['live', 'lite', 'off'], rand: ['r', 'f'], accent: ['w', 'blue', 'violet', 'pink', 'red', 'orange', 'yellow', 'green', 'teal'] };
 const NUMS = { k: [.4, 1.6], bri: [.3, 1.5], zoom: [.8, 1.4], vol: [0, 1] };
-const BOOLS = ['lens', 'calm', 'first', 'warn', 'warnClose', 'confirmAll', 'top', 'perfDone', 'autoUpdate', 'voice', 'sir', 'autosave'];
+const BOOLS = ['lens', 'calm', 'first', 'warn', 'warnClose', 'confirmAll', 'confirmRecent', 'top', 'perfDone', 'autoUpdate', 'updateOnStartup', 'voice', 'sir', 'autosave'];
 
 function sanitizeSettings(src) {
   const o = {};
@@ -76,6 +77,9 @@ function sanitizeSettings(src) {
   for (const k of Object.keys(NUMS)) {
     if (typeof src[k] === 'number' && isFinite(src[k])) o[k] = Math.min(NUMS[k][1], Math.max(NUMS[k][0], src[k]));
   }
+  if (Number.isInteger(src.updateDays) && src.updateDays > 0 && src.updateDays <= 127) o.updateDays = src.updateDays;
+  if (typeof src.updateTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(src.updateTime)) o.updateTime = src.updateTime;
+  if (Array.isArray(src.updateSchedule) && src.updateSchedule.length === 7 && src.updateSchedule.every(slot => isObj(slot) && typeof slot.enabled === 'boolean' && typeof slot.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time))) o.updateSchedule = src.updateSchedule.map(slot => ({ enabled: slot.enabled, time: slot.time }));
   for (const k of BOOLS) if (typeof src[k] === 'boolean') o[k] = src[k];
   if (Array.isArray(src.favs)) o.favs = src.favs.filter((s) => typeof s === 'string' && s.length > 0 && s.length < 200).slice(0, 500);
   return o;
@@ -118,6 +122,43 @@ function readNotes() {
   try { return sanitizeNotes(readJsonSafe(NOTES_FILE, MAX_SETTINGS_BYTES)); }
   catch { return {}; }
 }
+
+function readRecent() {
+  try {
+    const d = readJsonSafe(RECENT_FILE, MAX_SETTINGS_BYTES);
+    return Array.isArray(d) ? d.filter((s) => typeof s === 'string' && s.length > 0 && s.length < 1000).slice(0, 10) : [];
+  } catch { return []; }
+}
+function writeRecent(a) {
+  try {
+    fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+    writeAtomic(RECENT_FILE, JSON.stringify(a.slice(0, 10), null, 2));
+  } catch {}
+}
+function pushRecent(p) {
+  const k = path.resolve(p);
+  writeRecent([k, ...readRecent().filter((x) => x.toLowerCase() !== k.toLowerCase())]);
+}
+onTrusted('recent-get', (e) => { e.returnValue = readRecent(); }, true);
+onTrusted('recent-add', (e, p) => {
+  if (typeof p === 'string' && p.length < 1000 && /\.json$/i.test(p)) pushRecent(p);
+});
+onTrusted('recent-clear', () => writeRecent([]));
+handleTrusted('recent-open', async (e, p) => {
+  if (typeof p !== 'string') return null;
+  const list = readRecent();
+  if (!list.includes(p)) return null;
+  try {
+    const st = await fs.promises.stat(p);
+    if (!st.isFile() || st.size > MAX_JSON_BYTES) throw new Error('bad file');
+    const data = (await fs.promises.readFile(p, 'utf-8')).replace(/^\uFEFF/, '');
+    pushRecent(p);
+    return { path: p, data };
+  } catch {
+    writeRecent(list.filter((x) => x !== p));
+    return null;
+  }
+});
 
 onTrusted('settings-get', (e) => { e.returnValue = readSettings(); }, true);
 onTrusted('settings-set', (e, obj) => {
@@ -535,7 +576,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => app.quit());
 
-handleTrusted('open-json', async (e, title) => {
+handleTrusted('open-json', async (e, title, rec) => {
   const { filePaths } = await dialog.showOpenDialog(win, {
     title: String(title || 'Открыть JSON пак').slice(0, 200),
     filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -546,6 +587,7 @@ handleTrusted('open-json', async (e, title) => {
     const st = await fs.promises.stat(filePaths[0]);
     if (!st.isFile() || st.size > MAX_JSON_BYTES) return null;
     const data = (await fs.promises.readFile(filePaths[0], 'utf-8')).replace(/^\uFEFF/, '');
+    if (rec) pushRecent(filePaths[0]);
     return { path: filePaths[0], data };
   } catch { return null; }
 });
