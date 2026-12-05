@@ -2,6 +2,29 @@
 
 # SpaceEditor
 
+<details open>
+<summary><b>In English</b></summary>
+
+<br>
+
+A small desktop app for voicing command packs for voice assistants. You open a pack's JSON, pick a command, listen to the phrases and assign the one you want. The app writes the `Sound.PlayWav:` paths for you, so no more typing them by hand into hundreds of commands.
+
+What it can do:
+- shows the pack as a folder tree, with search and a "not voiced yet" filter
+- preview a phrase before assigning it, 120+ ready-made Russian phrases
+- pick several phrases and let it choose a random one on save
+- bulk voicing for the whole pack, one folder or search results
+- compare two versions of a pack and see what was added, removed or changed
+- restores unsaved work after a crash, Russian and English UI, auto-updates
+
+Download `SpaceEditor.exe` from [releases](https://github.com/m0onmag/SpaceEditor/releases/latest), it's portable, no install needed. Windows only for now.
+
+To run from source: `npm install`, then `npm start` (Node 22).
+
+The rest of this README is in Russian, but the screenshots below should give you the idea.
+
+</details>
+
 Прога для озвучки паков голосовых команд. Открываешь JSON пака, выбираешь команду, ставишь ей фразу из списка и сохраняешь.
 
 Сделал её, потому что надоело вручную прописывать `Sound.PlayWav:Voices/...` в каждой команде. Когда в паке пара сотен команд, это убивает, а одна опечатка в названии файла и звук уже не играет. Тут всё выбирается мышкой, а пути программа пишет сама.
